@@ -1,0 +1,70 @@
+Ana adımlar
+#	Adım	Dosya	Çıktısı
+1	Veri hazırlama	hazirla.py	Temiz maç listesi
+2	Tokenizer	tokenizer.py	Hamle ↔ numara sözlüğü, numaralanmış maçlar
+3	Model kurma	model.py	Transformer
+4	Eğitim	egit.py	Eğitilmiş parametreler (checkpoint)
+5	Test	test.py	Kayıp, kurallı hamle oranı, güç
+6	Çalıştırma	oyna.py	Modelle karşılıklı oyun
+Alt adımlar
+
+1. Veri hazırlama
+
+Lichess'ten küçük bir ayın .pgn.zst dosyasını indir.
+Dosyayı açmadan, akış halinde maç maç oku.
+Başlıklara bak: iki oyuncunun Elo'su, süre, bitiş şekli.
+Filtrele: iki taraf da 1800 üstü olsun, terk edilen ve 10 hamleden kısa maçları at.
+Hamleleri python-chess ile SAN'dan UCI'ye çevir. Saat ve yorum bilgileri bu sırada düşer.
+Okunamayan maçları atla.
+Maçları dosyaya yaz, her satıra bir maç.
+
+2. Tokenizer
+
+Sözlüğü oluştur. Satrançta yazılabilecek bütün UCI hamleleri 1968 tane (terfiler dahil). Bunları kurallardan üretirsek veride geçmeyen hamle de sözlükte olur.
+Özel tokenları ekle: <pad> (boşluk), <bos> (maç başladı), <eos> (maç bitti). Toplam 1971 token eder.
+encode (hamle → numara) ve decode (numara → hamle) fonksiyonlarını yaz.
+Bağlam uzunluğunu belirle, örneğin 256 hamle. Daha uzun maçları kes.
+Maçları <bos> d2d4 d7d5 ... <eos> diye numaralandır, NumPy dizisi olarak kaydet.
+%95'ini eğitime, %5'ini doğrulamaya ayır. Ayırmayı maç bazında yap, aynı maç iki tarafa düşmesin.
+
+3. Model kurma
+
+Token embedding: Her hamle numarasını 256 sayılık bir vektöre çevirir.
+Konum embedding: Kaçıncı hamle olduğunu ekler. Sıranın kimde olduğunu model buradan anlar.
+Transformer bloğu ×6. Her blokta şunlar var:
+LayerNorm
+Nedensel öz-dikkat (8 başlık). Maske sayesinde model sonraki hamleleri göremez.
+LayerNorm
+MLP (256 → 1024 → 256)
+Artık bağlantılar (residual)
+Son LayerNorm.
+Çıkış katmanı: 256 sayıyı 1971 hamle puanına (logit) çevirir. Ağırlıklarını token embedding ile paylaşabilir.
+Parametre sayısını yazdır. Hesabıma göre yaklaşık 5,3 milyon çıkmalı.
+
+4. Eğitim
+
+Rastgele maçlardan bir grup (batch) seç, boşlukları <pad> ile doldur.
+Hedefi girdinin bir hamle kaydırılmış hali yap.
+Optimizer olarak AdamW kullan. Öğrenme oranı önce kısa süre artsın, sonra yavaşça düşsün.
+Döngü: tahmin et, kaybı hesapla (<pad> konumlarını sayma), geri yayılım yap, gradyanı kırp, parametreleri güncelle.
+İlk adımda kayıp yaklaşık 7,59 olmalı (ln 1971). Sonra modeli 2-3 maçla eğit, bunları ezberleyebilmeli.
+Birkaç yüz adımda bir doğrulama kaybına bak, modeli kaydet.
+Doğrulama kaybı düşmez olunca durdur.
+
+5. Test
+
+Doğrulama kaybını ölç.
+Kurallı hamle oranını ölç: maske olmadan modelin ilk tercihi ne sıklıkla kurallı?
+Doğruluğu ölç: insanın oynadığı hamleyi ne sıklıkla birebir tahmin ediyor?
+Hataları incele: kural dışı hamleler maçın kaçıncı hamlesinde artıyor?
+Düşük seviyeli Stockfish'e karşı çok sayıda maç oynat, gücünü tahmin et.
+
+6. Çalıştırma
+
+Modeli, sözlüğü ve ayarları yükle, RX 7600S'i seç.
+python-chess ile tahtayı kur ve ekranda göster.
+Senin hamlen: d4 yazarsın, kod kurallı mı bakar, d2d4'e çevirip listeye ekler.
+Modelin hamlesi: Liste numaralara çevrilip modele gider. Kural dışı hamleler elenir, en olası hamle seçilir (istersen biraz rastgelelik de eklenebilir).
+Mat, pat ya da beraberlik olana kadar 3. ve 4. adımlar sürer.
+
+
