@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Satranç Modeli</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --light: #f0d9b5;
+    --dark: #b58863;
+    --bg: #262421;
+    --panel: #302e2b;
+    --panel-2: #3a3734;
+    --text: #e8e6e3;
+    --muted: #a8a49f;
+    --accent: #81b64c;
+    --sq: min(10.5vh, 9vw, 76px);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    display: flex; justify-content: center; align-items: center; padding: 24px;
+  }
+  .layout { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; justify-content: center; }
+
+  /* --- TAHTA --- */
+  #board {
+    display: grid;
+    grid-template-columns: repeat(8, var(--sq));
+    grid-template-rows: repeat(8, var(--sq));
+    border-radius: 6px; overflow: hidden;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, .55);
+    user-select: none;
+  }
+  .sq { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .sq.light { background: var(--light); }
+  .sq.dark  { background: var(--dark); }
+  .sq.last::before     { content: ""; position: absolute; inset: 0; background: rgba(155, 199, 0, .41); }
+  .sq.selected::before { content: ""; position: absolute; inset: 0; background: rgba(20, 85, 30, .5); }
+  .sq.check::before {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(circle, rgba(255,0,0,1) 0%, rgba(231,0,0,1) 25%, rgba(169,0,0,0) 89%);
+  }
+  .sq.target::after {   /* gidilebilecek boş kare: nokta */
+    content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%;
+    background: rgba(20, 85, 30, .5); z-index: 2;
+  }
+  .sq.capture::after {  /* alınabilecek taş: halka */
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    border: calc(var(--sq) * .08) solid rgba(20, 85, 30, .5); z-index: 2;
+  }
+  .piece {
+    position: relative; z-index: 1; line-height: 1;
+    font-size: calc(var(--sq) * .8);
+    font-family: "Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols 2", sans-serif;
+    transition: transform .08s;
+  }
+  .sq:hover .piece { transform: scale(1.04); }
+  .piece.w { color: #fff; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 2px 3px rgba(0,0,0,.45); }
+  .piece.b { color: #111; text-shadow: 0 0 1px #000, 0 2px 3px rgba(0,0,0,.35); }
+  .coord { position: absolute; font-size: calc(var(--sq) * .17); font-weight: 600; z-index: 1; pointer-events: none; }
+  .coord.rank { top: 3px; left: 4px; }
+  .coord.file { bottom: 2px; right: 4px; }
+  .sq.light .coord { color: var(--dark); }
+  .sq.dark  .coord { color: var(--light); }
+
+  /* --- PANEL --- */
+  .panel {
+    width: 320px; background: var(--panel); border-radius: 8px; padding: 18px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, .4);
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  h1 { font-size: 20px; margin: 0; }
+  .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  button {
+    background: var(--panel-2); color: var(--text); border: 0; border-radius: 6px;
+    padding: 10px; font: inherit; font-size: 14px; cursor: pointer;
+  }
+  button:hover { background: #4a4643; }
+  button.wide { grid-column: span 2; }
+  .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; }
+  .temp-row { display: flex; align-items: center; gap: 10px; }
+  .temp-row input { flex: 1; accent-color: var(--accent); }
+  .temp-value { width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+  #status {
+    background: var(--panel-2); border-radius: 6px; padding: 12px; font-size: 15px; font-weight: 600;
+    border-left: 4px solid var(--accent);
+  }
+  #status.over { border-left-color: #e0a040; }
+
+  .thought { display: grid; grid-template-columns: 56px 1fr 52px; align-items: center; gap: 8px; font-size: 14px; margin: 5px 0; }
+  .thought .bar { height: 10px; border-radius: 5px; background: #4a4643; overflow: hidden; }
+  .thought .bar span { display: block; height: 100%; background: #6f8fb8; border-radius: 5px; }
+  .thought.chosen { font-weight: 700; }
+  .thought.chosen .bar span { background: var(--accent); }
+  .thought .pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .thought.chosen .pct { color: var(--text); }
+  #illegal { margin-top: 8px; }
+
+  #moves {
+    max-height: 190px; overflow-y: auto; font-size: 14px;
+    display: grid; grid-template-columns: 36px 1fr 1fr; row-gap: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  #moves .no { color: var(--muted); }
+  #moves .last { color: var(--accent); font-weight: 700; }
+  .empty { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div id="board"></div>
+
+  <div class="panel">
+    <div>
+      <h1>Satranç Modeli</h1>
+      <div class="subtitle">Sıfırdan yazıp eğittiğimiz 5,3 milyon parametreli transformer</div>
+    </div>
+
+    <div class="buttons">
+      <button onclick="newGame('w')">Beyazla başla</button>
+      <button onclick="newGame('b')">Siyahla başla</button>
+      <button class="wide" onclick="undo()">Hamleyi geri al</button>
+    </div>
+
+    <div>
+      <div class="label">Sıcaklık</div>
+      <div class="temp-row">
+        <input id="temp" type="range" min="0" max="1.5" step="0.1" value="0.5"
+               oninput="document.getElementById('tempValue').textContent = this.value">
+        <span class="temp-value" id="tempValue">0.5</span>
+      </div>
+      <div class="hint">0: hep en olası hamle · 1: modelin kendi olasılıkları · daha büyük: daha rastgele</div>
+    </div>
+
+    <div id="status">Bağlanıyor…</div>
+
+    <div>
+      <div class="label">Modelin düşündükleri</div>
+      <div id="thoughts"><div class="empty">Model henüz hamle yapmadı.</div></div>
+    </div>
+
+    <div>
+      <div class="label">Hamleler</div>
+      <div id="moves"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Taş harfi -> şekil. Beyaz ve siyah aynı şekli kullanır, rengi CSS verir.
+const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟\uFE0E" };
+
+let state = null;        // sunucunun son cevabı: taşlar, yasal hamleler, sıra...
+let myColor = "w";       // senin rengin
+let selected = null;     // tıkladığın taşın karesi, örn. "e2"
+let thinking = false;    // model hamle hesaplıyor mu?
+let lastModel = null;    // modelin son hamlesi ve düşündükleri
+
+// ---------------------------------------------------------------------------
+// SUNUCUYLA KONUŞMA
+// ---------------------------------------------------------------------------
+async function send(moves, modelMoves) {
+  thinking = modelMoves;
+  render();
+  try {
+    const response = await fetch("/api/position", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        moves: moves,
+        model_moves: modelMoves,
+        temperature: parseFloat(document.getElementById("temp").value),
+      }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    state = await response.json();
+    if (state.model) lastModel = state.model;
+  } catch (error) {
+    console.error(error);
+    thinking = false;
+    setStatus("Sunucuya ulaşılamadı. Terminalde python gui.py çalışıyor mu?", true);
+    return;
+  }
+  thinking = false;
+  render();
+}
+
+function turnAfter(moves) { return moves.length % 2 === 0 ? "w" : "b"; }
+
+function newGame(color) {
+  myColor = color;
+  selected = null;
+  lastModel = null;
+  send([], color === "b");          // siyahsan ilk hamleyi model yapar
+}
+
+function undo() {
+  if (!state || thinking) return;
+  const moves = state.moves.slice();
+  if (moves.length === 0) return;
+  moves.pop();                                         // son hamleyi geri al
+  if (turnAfter(moves) !== myColor) moves.pop();      // sıra sende değilse bir tane daha (modelin hamlesi)
+  selected = null;
+  lastModel = null;
+  send(moves, turnAfter(moves) !== myColor);          // sıra hâlâ modeldeyse oynasın
+}
+
+// ---------------------------------------------------------------------------
+// TIKLAMA
+// ---------------------------------------------------------------------------
+function isMine(piece) {
+  return piece && (piece === piece.toUpperCase()) === (myColor === "w");
+}
+
+function targetsFrom(square) {
+  // "e2" için yasal hamleler: ["e2e3", "e2e4"] -> ["e3", "e4"]
+  return state.legal.filter(m => m.startsWith(square)).map(m => m.slice(2, 4));
+}
+
+async function onSquareClick(square) {
+  if (!state || thinking || state.game_over || state.turn !== myColor) return;
+
+  if (selected && targetsFrom(selected).includes(square)) {
+    const options = state.legal.filter(m => m.startsWith(selected + square));
+    const move = options.find(m => m.endsWith("q")) || options[0];   // piyon terfisi: vezir
+    selected = null;
+    const moves = [...state.moves, move];
+    await send(moves, false);       // önce senin hamlen tahtada görünsün
+    if (!state.game_over) await send(moves, true);   // sonra model cevap versin
+    return;
+  }
+
+  const piece = state.pieces[square];
+  selected = isMine(piece) && square !== selected ? square : null;
+  render();
+}
+
+// ---------------------------------------------------------------------------
+// ÇİZİM
+// ---------------------------------------------------------------------------
+function squareOrder() {
+  // Senin taşların hep altta: beyazsan 8. sıra üstte, siyahsan 1. sıra üstte
+  let files = "abcdefgh".split(""), ranks = "87654321".split("");
+  if (myColor === "b") { files.reverse(); ranks.reverse(); }
+  const order = [];
+  for (const r of ranks) for (const f of files) order.push(f + r);
+  return order;
+}
+
+function render() {
+  if (!state) return;
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+  const last = state.moves.length ? state.moves[state.moves.length - 1] : null;
+  const targets = selected ? targetsFrom(selected) : [];
+
+  squareOrder().forEach((square, index) => {
+    const file = "abcdefgh".indexOf(square[0]);
+    const rank = Number(square[1]);
+    const el = document.createElement("div");
+    el.className = "sq " + ((file + rank) % 2 === 0 ? "light" : "dark");   // a1 koyu kare
+    if (last && (square === last.slice(0, 2) || square === last.slice(2, 4))) el.classList.add("last");
+    if (square === selected) el.classList.add("selected");
+    if (square === state.check) el.classList.add("check");
+
+    const piece = state.pieces[square];
+    if (targets.includes(square)) el.classList.add(piece ? "capture" : "target");
+    if (piece) {
+      const span = document.createElement("span");
+      span.className = "piece " + (piece === piece.toUpperCase() ? "w" : "b");
+      span.textContent = GLYPH[piece.toLowerCase()];
+      el.appendChild(span);
+    }
+    if (index % 8 === 0) addCoord(el, "rank", square[1]);   // soldaki sütun: sıra numarası
+    if (index >= 56) addCoord(el, "file", square[0]);       // alttaki satır: harf
+
+    el.onclick = () => onSquareClick(square);
+    board.appendChild(el);
+  });
+
+  renderStatus();
+  renderThoughts();
+  renderMoves();
+}
+
+function addCoord(el, kind, text) {
+  const span = document.createElement("span");
+  span.className = "coord " + kind;
+  span.textContent = text;
+  el.appendChild(span);
+}
+
+function setStatus(text, over = false) {
+  const el = document.getElementById("status");
+  el.textContent = text;
+  el.className = over ? "over" : "";
+}
+
+function renderStatus() {
+  if (state.game_over) return setStatus("Oyun bitti: " + state.result, true);
+  if (thinking) return setStatus("Model düşünüyor…");
+  if (state.turn === myColor) return setStatus(state.check ? "Şah! Sıra sende" : "Sıra sende");
+  setStatus("Modelin sırası");
+}
+
+function percent(p) { return "%" + (100 * p).toFixed(1); }
+
+function renderThoughts() {
+  const el = document.getElementById("thoughts");
+  if (!lastModel) {
+    el.innerHTML = '<div class="empty">Model henüz hamle yapmadı.</div>';
+    return;
+  }
+  let html = "";
+  for (const t of lastModel.thoughts) {
+    const chosen = t.uci === lastModel.uci ? " chosen" : "";
+    html += `<div class="thought${chosen}">
+               <span>${t.san}</span>
+               <div class="bar"><span style="width:${(100 * t.p).toFixed(1)}%"></span></div>
+               <span class="pct">${percent(t.p)}</span>
+             </div>`;
+  }
+  if (!lastModel.thoughts.some(t => t.uci === lastModel.uci)) {
+    html += `<div class="hint">Seçilen hamle ilk 5'te değil: ${lastModel.san} (${percent(lastModel.p)})</div>`;
+  }
+  html += `<div class="hint" id="illegal">Yasal olmayan hamlelere verdiği olasılık: ${percent(lastModel.illegal_share)}</div>`;
+  el.innerHTML = html;
+}
+
+function renderMoves() {
+  const el = document.getElementById("moves");
+  if (state.san.length === 0) {
+    el.innerHTML = '<div class="empty" style="grid-column: span 3">Henüz hamle yok.</div>';
+    return;
+  }
+  let html = "";
+  state.san.forEach((san, i) => {
+    if (i % 2 === 0) html += `<span class="no">${i / 2 + 1}.</span>`;
+    const cls = i === state.san.length - 1 ? "last" : "";
+    html += `<span class="${cls}">${san}</span>`;
+  });
+  el.innerHTML = html;
+  el.scrollTop = el.scrollHeight;
+}
+
+newGame("w");
+</script>
+</body>
+</html>
